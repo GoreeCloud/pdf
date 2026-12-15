@@ -1,0 +1,148 @@
+package com.goreecloud.pdf.engine;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+
+/**
+ * Development-only PDF operations on controlled inputs.
+ * Input/output byte and page limits are not a parser sandbox.
+ */
+public final class PdfBoxEngine {
+    public static final int MAX_INPUT_BYTES = 16 * 1024 * 1024;
+    public static final int MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
+    public static final int MAX_PAGES = 500;
+    private static final int MAX_METADATA = 4096;
+    private PdfBoxEngine() {}
+
+    public record Page(int number, float width, float height, int rotation) {}
+    public record Inspection(String sha256, int byteCount, float pdfVersion,
+                             String title, String author, String subject, List<Page> pages) {
+        public Inspection { pages = List.copyOf(pages); }
+    }
+    public record Derivative(String originalSha256, String outputSha256, byte[] bytes) {
+        public Derivative { bytes = bytes.clone(); }
+        @Override public byte[] bytes() { return bytes.clone(); }
+    }
+
+    public static Inspection inspect(byte[] input) throws IOException {
+        byte[] source = checkedCopy(input);
+        try (PDDocument doc = Loader.loadPDF(source)) {
+            return describe(doc, source);
+        }
+    }
+
+    /** Rotate one 1-based page; return a separate, re-opened derivative. */
+    public static Derivative rotate(byte[] input, int pageNumber, int clockwise) throws IOException {
+        if (clockwise != 90 && clockwise != 180 && clockwise != 270)
+            throw new IllegalArgumentException("Rotation must be 90, 180 or 270 degrees");
+        byte[] source = checkedCopy(input);
+        Inspection before;
+        byte[] result;
+        try (PDDocument doc = Loader.loadPDF(source)) {
+            before = describe(doc, source);
+            if (pageNumber < 1 || pageNumber > before.pages().size())
+                throw new IllegalArgumentException("Page number outside document");
+            requireSimple(doc);
+            PDPage page = doc.getPage(pageNumber - 1);
+            page.setRotation((page.getRotation() + clockwise) % 360);
+            BoundedOutput out = new BoundedOutput(MAX_OUTPUT_BYTES);
+            doc.save(out);
+            result = out.bytes();
+        }
+        try (PDDocument verified = Loader.loadPDF(result)) {
+            Inspection after = describe(verified, result);
+            if (after.pages().size() != before.pages().size())
+                throw new IOException("Derivative page count mismatch");
+            for (int i = 0; i < before.pages().size(); i++) {
+                Page old = before.pages().get(i), current = after.pages().get(i);
+                int expected = i == pageNumber - 1 ? (old.rotation() + clockwise) % 360 : old.rotation();
+                if (old.width() != current.width() || old.height() != current.height()
+                        || current.rotation() != expected)
+                    throw new IOException("Derivative page geometry mismatch");
+            }
+            return new Derivative(before.sha256(), after.sha256(), result);
+        }
+    }
+
+    private static byte[] checkedCopy(byte[] input) {
+        if (input == null || input.length < 5 || input.length > MAX_INPUT_BYTES)
+            throw new IllegalArgumentException("PDF input size outside limit");
+        byte[] copy = input.clone();
+        if (copy[0] != '%' || copy[1] != 'P' || copy[2] != 'D' || copy[3] != 'F' || copy[4] != '-')
+            throw new IllegalArgumentException("Expected PDF header");
+        return copy;
+    }
+
+    private static Inspection describe(PDDocument doc, byte[] bytes) throws IOException {
+        if (doc.isEncrypted()) throw new IOException("Encrypted documents not supported");
+        int count = doc.getNumberOfPages();
+        if (count < 1 || count > MAX_PAGES) throw new IOException("PDF page count outside limit");
+        var pages = new ArrayList<Page>(count);
+        for (int i = 0; i < count; i++) {
+            PDPage page = doc.getPage(i);
+            var box = page.getMediaBox();
+            float width = box.getWidth(), height = box.getHeight();
+            if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0 || height <= 0)
+                throw new IOException("Invalid page geometry");
+            pages.add(new Page(i + 1, width, height, page.getRotation()));
+        }
+        var info = doc.getDocumentInformation();
+        return new Inspection(digest(bytes), bytes.length, doc.getVersion(), bounded(info.getTitle()),
+                bounded(info.getAuthor()), bounded(info.getSubject()), pages);
+    }
+
+    private static String bounded(String text) throws IOException {
+        if (text != null && text.length() > MAX_METADATA)
+            throw new IOException("Metadata exceeds supported limit");
+        return text;
+    }
+
+    private static void requireSimple(PDDocument doc) throws IOException {
+        var catalog = doc.getDocumentCatalog().getCOSObject();
+        for (String key : List.of("AcroForm", "Perms", "StructTreeRoot", "Names", "OpenAction",
+                "AA", "AF", "Collection", "Outlines", "OCProperties")) {
+            if (catalog.containsKey(COSName.getPDFName(key)))
+                throw new IOException("Unsupported document structure: " + key);
+        }
+        if (!doc.getSignatureDictionaries().isEmpty())
+            throw new IOException("Signed documents not supported");
+        for (PDPage page : doc.getPages()) {
+            var dict = page.getCOSObject();
+            for (String key : List.of("Annots", "AA", "AF", "StructParents"))
+                if (dict.containsKey(COSName.getPDFName(key)))
+                    throw new IOException("Unsupported page structure: " + key);
+        }
+    }
+
+    private static String digest(byte[] bytes) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
+        catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    private static final class BoundedOutput extends OutputStream {
+        private final ByteArrayOutputStream data = new ByteArrayOutputStream();
+        private final int limit;
+        private BoundedOutput(int limit) { this.limit = limit; }
+        private void check(int count) throws IOException {
+            if (count > limit - data.size()) throw new IOException("Derivative exceeds byte limit");
+        }
+        @Override public void write(int value) throws IOException {
+            check(1); data.write(value);
+        }
+        @Override public void write(byte[] bytes, int offset, int count) throws IOException {
+            java.util.Objects.checkFromIndexSize(offset, count, bytes.length);
+            check(count); data.write(bytes, offset, count);
+        }
+        byte[] bytes() { return data.toByteArray(); }
+    }
+}
