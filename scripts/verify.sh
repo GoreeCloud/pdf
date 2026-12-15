@@ -5,7 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fetch() {
   local path=$1 name=$2 digest=$3
-  curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 60 "https://repo.maven.apache.org/maven2/$path" -o "$tmp/$name"
+  curl --proto '=https' --tlsv1.2 --fail --silent --show-error --connect-timeout 10 --max-time 60 --retry 3 --retry-max-time 45 "https://repo.maven.apache.org/maven2/$path" -o "$tmp/$name"
   printf '%s  %s\n' "$digest" "$tmp/$name" | sha256sum -c -
 }
 fetch org/junit/platform/junit-platform-console-standalone/1.13.4/junit-platform-console-standalone-1.13.4.jar junit.jar 3fdfc37e29744a9a67dd5365e81467e26fbde0b7aa204e6f8bbe79eeaa7ae892
