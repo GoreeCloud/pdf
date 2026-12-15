@@ -1,0 +1,3 @@
+e37c7ec776906aebe25e48288da4305afd45dee92f0231ddec68af59cbd7736b  imported/stirling/LICENSE
+6587d637e71c960f74cc8035b653fd9a8d60791d9e86e6dca861a5b304ba6cf7  imported/stirling/src/main/java/stirling/software/SPDF/pdf/parser/PageColumnLayout.java
+7da650e2dd123edb3333b7b3ffc6f0f5d2b785268d7c5b3a762ebbbff3157afd  imported/stirling/src/test/java/stirling/software/SPDF/pdf/parser/PageColumnLayoutTest.java
