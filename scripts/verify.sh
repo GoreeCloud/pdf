@@ -9,7 +9,7 @@ fetch() {
   printf '%s  %s\n' "$digest" "$tmp/$name" | sha256sum -c -
 }
 fetch org/junit/platform/junit-platform-console-standalone/1.13.4/junit-platform-console-standalone-1.13.4.jar junit.jar 3fdfc37e29744a9a67dd5365e81467e26fbde0b7aa204e6f8bbe79eeaa7ae892
-fetch org/assertj/assertj-core/3.27.6/assertj-core-3.27.6.jar assertj.jar b27872b049abc88e23c853ce5917945dd57d43bd31175d852e3941d2a6fd0231
+fetch org/assertj/assertj-core/3.27.7/assertj-core-3.27.7.jar assertj.jar c4a445426c3c2861666863b842cc4ec7bbb1c4226fefd370b6d2fe83d6c4ff0f
 fetch org/apache/pdfbox/pdfbox/3.0.8/pdfbox-3.0.8.jar pdfbox.jar 97647cfbde61ebcfc06b4cf8c9b0ffcaaee073396eceb4a7f6836a9b9128903c
 fetch org/apache/pdfbox/pdfbox-io/3.0.8/pdfbox-io-3.0.8.jar pdfbox-io.jar 36a0e04001010b4c764857817412b96339930b19755e728959805cc0352061b2
 fetch org/apache/pdfbox/fontbox/3.0.8/fontbox-3.0.8.jar fontbox.jar a1915c24e3edbe0ecec93896dfbf6d41427810b663ade97bd4e8bae86ec3fdab
