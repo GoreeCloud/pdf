@@ -1,6 +1,6 @@
 # Changelogs
 
-Authority: GoreeCloud founder | Internal revision: rev.5 | Last edited: 2027-01-02T01:18:04+00:00 | External edition: not assigned
+Authority: GoreeCloud founder | Internal revision: rev.6 | Last edited: 2027-01-02T01:23:30+00:00 | External edition: not assigned
 
 See [root changelog](../CHANGELOG.md) for initial source history. No software release.
 
@@ -11,3 +11,5 @@ See [root changelog](../CHANGELOG.md) for initial source history. No software re
 2026-12-15 — Controlled-input separate-process rotation worker candidate; see root changelog.
 
 2027-01-01 — Sandboxed PDF worker; see root changelog.
+
+2027-01-01 — Sandboxed extraction, splitting and merging; see root changelog.

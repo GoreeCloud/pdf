@@ -8,6 +8,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.TreeSet;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -21,6 +22,7 @@ public final class PdfBoxEngine {
     public static final int MAX_INPUT_BYTES = 16 * 1024 * 1024;
     public static final int MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
     public static final int MAX_PAGES = 500;
+    public static final int MAX_MERGE = 50;
     private static final int MAX_METADATA = 4096;
     private PdfBoxEngine() {}
 
@@ -31,6 +33,12 @@ public final class PdfBoxEngine {
     }
     public record Derivative(String originalSha256, String outputSha256, byte[] bytes) {
         public Derivative { bytes = bytes.clone(); }
+        @Override public byte[] bytes() { return bytes.clone(); }
+    }
+
+    /** One document made from several. The fingerprints of the originals keep their order. */
+    public record Merged(List<String> originalSha256s, String outputSha256, byte[] bytes) {
+        public Merged { originalSha256s = List.copyOf(originalSha256s); bytes = bytes.clone(); }
         @Override public byte[] bytes() { return bytes.clone(); }
     }
 
@@ -72,6 +80,84 @@ public final class PdfBoxEngine {
             }
             return new Derivative(before.sha256(), after.sha256(), result);
         }
+    }
+
+    /** Copy the given 1-based pages, in the given order, into one new document. */
+    public static Derivative extract(byte[] input, List<Integer> pages) throws IOException {
+        return split(input, List.of(pages)).get(0);
+    }
+
+    /** Make one new document for each list of 1-based pages. A page may be in several documents. */
+    public static List<Derivative> split(byte[] input, List<List<Integer>> parts) throws IOException {
+        if (parts.isEmpty() || parts.size() > MAX_PAGES)
+            throw new IllegalArgumentException("Number of parts outside limit");
+        byte[] source = checkedCopy(input);
+        try (PDDocument doc = Loader.loadPDF(source)) {
+            Inspection before = describe(doc, source);
+            requireSimple(doc);
+            for (List<Integer> part : parts) checkSelection(part, before.pages().size());
+            var results = new ArrayList<Derivative>();
+            int room = MAX_OUTPUT_BYTES;
+            for (List<Integer> part : parts) {
+                var pages = new ArrayList<PDPage>();
+                for (int number : part) pages.add(doc.getPage(number - 1));
+                byte[] result = PageAssembler.assemble(pages, doc.getVersion(), before, room);
+                room -= result.length;
+                results.add(new Derivative(before.sha256(), digest(result), result));
+            }
+            return results;
+        }
+    }
+
+    /** Make one new document for every group of so many pages. The last one may be shorter. */
+    public static List<Derivative> splitEvery(byte[] input, int pagesPerPart) throws IOException {
+        if (pagesPerPart < 1 || pagesPerPart > MAX_PAGES)
+            throw new IllegalArgumentException("Pages per part outside limit");
+        int count = inspect(input).pages().size();
+        var parts = new ArrayList<List<Integer>>();
+        for (int first = 1; first <= count; first += pagesPerPart) {
+            var part = new ArrayList<Integer>();
+            for (int page = first; page < first + pagesPerPart && page <= count; page++) part.add(page);
+            parts.add(part);
+        }
+        return split(input, parts);
+    }
+
+    /** Join whole documents in the given order. The result has no title, author or subject. */
+    public static Merged merge(List<byte[]> inputs) throws IOException {
+        if (inputs.size() < 2 || inputs.size() > MAX_MERGE)
+            throw new IllegalArgumentException("Number of documents outside limit");
+        long total = 0;
+        for (byte[] input : inputs) total += input == null ? 0 : input.length;
+        if (total > MAX_INPUT_BYTES) throw new IllegalArgumentException("PDF input size outside limit");
+        var open = new ArrayList<PDDocument>();
+        try {
+            var originals = new ArrayList<String>();
+            var pages = new ArrayList<PDPage>();
+            float version = 0;
+            for (byte[] input : inputs) {
+                byte[] source = checkedCopy(input);
+                PDDocument doc = Loader.loadPDF(source);
+                open.add(doc);
+                originals.add(describe(doc, source).sha256());
+                requireSimple(doc);
+                version = Math.max(version, doc.getVersion());
+                for (PDPage page : doc.getPages()) pages.add(page);
+                if (pages.size() > MAX_PAGES) throw new IOException("PDF page count outside limit");
+            }
+            byte[] result = PageAssembler.assemble(pages, version, null, MAX_OUTPUT_BYTES);
+            return new Merged(originals, digest(result), result);
+        } finally {
+            for (PDDocument doc : open) doc.close();
+        }
+    }
+
+    private static void checkSelection(List<Integer> pages, int count) {
+        if (pages.isEmpty()) throw new IllegalArgumentException("No pages selected");
+        var seen = new TreeSet<Integer>();
+        for (int page : pages)
+            if (page < 1 || page > count || !seen.add(page))
+                throw new IllegalArgumentException("Page outside document or selected twice");
     }
 
     private static byte[] checkedCopy(byte[] input) {
@@ -129,10 +215,10 @@ public final class PdfBoxEngine {
         catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
 
-    private static final class BoundedOutput extends OutputStream {
+    static final class BoundedOutput extends OutputStream {
         private final ByteArrayOutputStream data = new ByteArrayOutputStream();
         private final int limit;
-        private BoundedOutput(int limit) { this.limit = limit; }
+        BoundedOutput(int limit) { this.limit = limit; }
         private void check(int count) throws IOException {
             if (count > limit - data.size()) throw new IOException("Derivative exceeds byte limit");
         }

@@ -91,4 +91,42 @@ class PdfWorkerTest {
         }
         clean();
     }
+    @Test void extractSplitAndMergeInTheSandbox() throws Exception {
+        var worker=new PdfWorker();
+        byte[] source=sample();
+        var turned=worker.rotate(source,2,90,Duration.ofSeconds(15),()->false).bytes();
+        var swapped=worker.extract(turned,java.util.List.of(2,1),Duration.ofSeconds(15),()->false);
+        assertEquals(PdfBoxEngine.inspect(turned).sha256(),swapped.originalSha256());
+        var pages=PdfBoxEngine.inspect(swapped.bytes()).pages();
+        assertEquals(90,pages.get(0).rotation());
+        assertEquals(0,pages.get(1).rotation());
+        var parts=worker.splitEvery(turned,1,Duration.ofSeconds(15),()->false);
+        assertEquals(2,parts.size());
+        var chosen=worker.split(turned,java.util.List.of(java.util.List.of(2),java.util.List.of(1,2)),
+                Duration.ofSeconds(15),()->false);
+        assertEquals(1,PdfBoxEngine.inspect(chosen.get(0).bytes()).pages().size());
+        assertEquals(2,PdfBoxEngine.inspect(chosen.get(1).bytes()).pages().size());
+        var merged=worker.merge(java.util.List.of(parts.get(1).bytes(),parts.get(0).bytes(),source),
+                Duration.ofSeconds(15),()->false);
+        assertEquals(4,PdfBoxEngine.inspect(merged.bytes()).pages().size());
+        assertEquals(java.util.List.of(parts.get(1).outputSha256(),parts.get(0).outputSha256(),
+                PdfBoxEngine.inspect(source).sha256()),merged.originalSha256s());
+        assertEquals(PdfBoxEngine.inspect(merged.bytes()).sha256(),merged.outputSha256());
+        clean();
+    }
+    @Test void wrongPageOperationsAreRejected() throws Exception {
+        var worker=new PdfWorker();
+        byte[] source=sample();
+        var limit=Duration.ofSeconds(15);
+        for (var pages:java.util.List.of(java.util.List.<Integer>of(),java.util.List.of(0),
+                java.util.List.of(1,1),java.util.List.of(3)))
+            assertEquals(PdfWorker.Reason.REJECTED,assertThrows(PdfWorker.Failure.class,
+                    ()->worker.extract(source,pages,limit,()->false)).reason());
+        assertEquals(PdfWorker.Reason.REJECTED,assertThrows(PdfWorker.Failure.class,
+                ()->worker.merge(java.util.List.of(source),limit,()->false)).reason());
+        byte[] half=java.util.Arrays.copyOf(source,PdfBoxEngine.MAX_INPUT_BYTES/2+1);
+        assertEquals(PdfWorker.Reason.REJECTED,assertThrows(PdfWorker.Failure.class,
+                ()->worker.merge(java.util.List.of(half,half),limit,()->false)).reason());
+        clean();
+    }
 }
