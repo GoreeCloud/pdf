@@ -1,7 +1,7 @@
 # Roadmap
 
-Authority: GoreeCloud founder | Internal revision: rev.3 | Last edited: 2026-12-15T08:47:10+00:00 | External edition: not assigned
+Authority: GoreeCloud founder | Internal revision: rev.4 | Last edited: 2027-01-02T01:18:04+00:00 | External edition: not assigned
 
 Qualify minimal imports and source CI; add PDF parsing and page operations, immutable storage and validated derivatives; add orchestration/API, conversion/OCR/compression; build original Studio and native clients; implement signature capabilities; qualify ecosystem contracts, recovery, accessibility, security and release gates. No dates or release version assigned.
 
-Checkpoint: controlled inspection, SHA-256 lineage and selected-page rotation merged and verified. Controlled separate-process rotation worker candidate adds private scratch, deadline/cancellation and cleanup. Next: qualify actual OS sandbox and egress/resource limits, expand representative fidelity fixtures, qualify qpdf, then add extraction/merge/split.
+Checkpoint 2027-01-01: inspection, SHA-256 lineage and page rotation are verified, and the worker runs only inside a fail-closed sandbox. Next: extraction, splitting and merging in the same sandbox, a system-call filter, more representative test documents, and a qpdf assessment.

@@ -12,6 +12,23 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Provide the sandbox that the worker requires
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bubblewrap
+          # Ubuntu lets only approved programs create user namespaces. Approve Bubblewrap alone.
+          sudo tee /etc/apparmor.d/bwrap >/dev/null <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          sudo loginctl enable-linger "$(id -un)"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          timeout 30 bash -c 'until systemd-run --user --scope --quiet true; do sleep 1; done'
+          bwrap --version
       - name: Java 21 verification
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
